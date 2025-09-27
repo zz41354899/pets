@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>幸福寵物美容｜專業預約</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      /* 使用 Inter 字體 */
+      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap");
+      body {
+        font-family: "Inter", "微軟正黑體", "Microsoft JhengHei", sans-serif;
+        color: #333;
+      }
+      /* 自定義 Tailwind 顏色 */
+      .color-primary {
+        background-color: #ff7f50;
+      } /* Coral Red */
+      .color-secondary {
+        background-color: #fff0e6;
+      } /* Light Peach */
+      .text-primary {
+        color: #ff7f50;
+      }
+      .hover-primary:hover {
+        background-color: #ff6347;
+      } /* Tomato Red */
+    </style>
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+      import {
+        getAuth,
+        signInAnonymously,
+        signInWithCustomToken,
+        onAuthStateChanged,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+      import {
+        getFirestore,
+        doc,
+        addDoc,
+        collection,
+        setLogLevel,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+      // 設定 Firebase 變數
+      const appId =
+        typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+      const firebaseConfig =
+        typeof __firebase_config !== "undefined"
+          ? JSON.parse(__firebase_config)
+          : null;
+      const initialAuthToken =
+        typeof __initial_auth_token !== "undefined"
+          ? __initial_auth_token
+          : null;
+
+      let db, auth;
+      let userId = null;
+
+      // UI 元素
+      const form = document.getElementById("bookingForm");
+      const statusMessage = document.getElementById("statusMessage");
+
+      // 輔助函數：顯示狀態訊息
+      function showStatus(message, isError = false) {
+        statusMessage.textContent = message;
+        statusMessage.classList.remove(
+          "hidden",
+          "bg-red-100",
+          "bg-green-100",
+          "text-red-800",
+          "text-green-800"
+        );
+        if (isError) {
+          statusMessage.classList.add("bg-red-100", "text-red-800");
+        } else {
+          statusMessage.classList.add("bg-green-100", "text-green-800");
+        }
+        // 訊息顯示 5 秒後自動隱藏
+        setTimeout(() => {
+          statusMessage.classList.add("hidden");
+        }, 5000);
+      }
+
+      // 初始化 Firebase 和認證
+      async function initializeFirebase() {
+        if (!firebaseConfig) {
+          console.error("Firebase config is missing.");
+          showStatus("系統錯誤：Firebase 配置遺失。", true);
+          return;
+        }
+
+        try {
+          // setLogLevel('Debug'); // uncomment to debug firebase
+          const app = initializeApp(firebaseConfig);
+          db = getFirestore(app);
+          auth = getAuth(app);
+
+          // 登入或匿名登入
+          if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+          } else {
+            await signInAnonymously(auth);
+          }
+
+          onAuthStateChanged(auth, (user) => {
+            if (user) {
+              userId = user.uid;
+              console.log("User authenticated:", userId);
+              form.querySelector('button[type="submit"]').disabled = false;
+            } else {
+              // 雖然 signInAnonymously 很少會失敗，但以防萬一
+              userId = crypto.randomUUID();
+              console.log("Anonymous sign in failed, using UUID:", userId);
+            }
+          });
+        } catch (error) {
+          console.error(
+            "Firebase initialization or authentication error:",
+            error
+          );
+          showStatus(`連線錯誤：${error.message}`, true);
+        }
+      }
+
+      // 處理表單提交
+      async function handleSubmit(event) {
+        event.preventDefault();
+
+        if (!db || !userId) {
+          showStatus("系統正在準備中，請稍候再試。", true);
+          return;
+        }
+
+        // 禁用按鈕並顯示載入中
+        const submitButton = form.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        submitButton.textContent = "預約資料傳送中...";
+
+        // 收集表單數據
+        const formData = new FormData(form);
+        const data = {
+          name: formData.get("name"),
+          phone: formData.get("phone"),
+          petType: formData.get("petType"),
+          service: formData.get("service"),
+          note: formData.get("note"),
+          timestamp: new Date().toISOString(),
+          status: "待處理",
+          userId: userId,
+        };
+
+        try {
+          // 將資料儲存在公開的 Collection 供店家查看
+          const collectionPath = `artifacts/${appId}/public/data/grooming_appointments`;
+          await addDoc(collection(db, collectionPath), data);
+
+          showStatus("🎉 預約成功！我們將盡快與您聯繫確認細節。", false);
+          form.reset(); // 清空表單
+        } catch (e) {
+          console.error("Error adding document: ", e);
+          showStatus(
+            `預約失敗：${e.message}。請檢查網路連線或稍後重試。`,
+            true
+          );
+        } finally {
+          // 恢復按鈕
+          submitButton.disabled = false;
+          submitButton.textContent = "送出預約資料";
+        }
+      }
+
+      window.onload = () => {
+        initializeFirebase();
+        form.addEventListener("submit", handleSubmit);
+      };
+    </script>
+  </head>
+  <body class="bg-gray-50 min-h-screen">
+    <!-- 導覽列 (簡單版) -->
+    <header class="bg-white shadow-sm sticky top-0 z-10">
+      <div class="max-w-4xl mx-auto p-4 flex justify-between items-center">
+        <span class="text-xl font-extrabold text-primary">幸福寵物美容</span>
+        <a href="#form" class="text-sm font-medium text-primary hover:underline"
+          >立即預約</a
+        >
+      </div>
+    </header>
+
+    <!-- Hero 區塊 -->
+    <section
+      class="color-secondary text-center py-20 px-4 rounded-b-3xl shadow-lg"
+    >
+      <div class="max-w-xl mx-auto">
+        <h1 class="text-4xl sm:text-5xl font-black text-gray-800 mb-3">
+          幸福寵物美容
+        </h1>
+        <p class="text-lg sm:text-xl text-gray-600 mb-8">
+          🐕 您的毛小孩值得最好的寵愛 🐈<br />
+          **台中北區**｜專業美容師｜舒適安心環境
+        </p>
+        <a
+          href="#form"
+          class="color-primary text-white px-8 py-4 rounded-full text-lg font-bold shadow-xl transition duration-300 hover-primary transform hover:scale-105"
+        >
+          線上預約，免費諮詢
+        </a>
+      </div>
+    </section>
+
+    <!-- 服務介紹 -->
+    <section class="py-16 px-6 max-w-4xl mx-auto">
+      <h2 class="text-3xl font-bold text-center mb-12 text-gray-700">
+        服務項目：全方位寵物照護
+      </h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
+        <!-- 服務卡片 1 -->
+        <div
+          class="p-5 bg-white border border-gray-100 rounded-xl shadow-md text-center transform hover:shadow-xl transition duration-300 hover:scale-[1.02]"
+        >
+          <p class="text-2xl mb-2">🛁</p>
+          <p class="font-bold text-lg text-primary">基礎洗澡</p>
+          <p class="text-sm text-gray-500 mt-1">深層清潔毛髮與皮膚</p>
+        </div>
+        <!-- 服務卡片 2 -->
+        <div
+          class="p-5 bg-white border border-gray-100 rounded-xl shadow-md text-center transform hover:shadow-xl transition duration-300 hover:scale-[1.02]"
+        >
+          <p class="text-2xl mb-2">✂️</p>
+          <p class="font-bold text-lg text-primary">精緻美容</p>
+          <p class="text-sm text-gray-500 mt-1">專業修剪、設計造型</p>
+        </div>
+        <!-- 服務卡片 3 -->
+        <div
+          class="p-5 bg-white border border-gray-100 rounded-xl shadow-md text-center transform hover:shadow-xl transition duration-300 hover:scale-[1.02]"
+        >
+          <p class="text-2xl mb-2">🧴</p>
+          <p class="font-bold text-lg text-primary">舒緩 SPA</p>
+          <p class="text-sm text-gray-500 mt-1">護毛護膚、精油按摩</p>
+        </div>
+        <!-- 服務卡片 4 -->
+        <div
+          class="p-5 bg-white border border-gray-100 rounded-xl shadow-md text-center transform hover:shadow-xl transition duration-300 hover:scale-[1.02]"
+        >
+          <p class="text-2xl mb-2">💅</p>
+          <p class="font-bold text-lg text-primary">單項護理</p>
+          <p class="text-sm text-gray-500 mt-1">指甲、清耳、肛門腺</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 作品展示 (保持響應式圖片) -->
+    <section class="bg-gray-100 py-16 px-6">
+      <h2 class="text-3xl font-bold text-center mb-12 text-gray-700">
+        我們可愛的客戶
+      </h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto">
+        <img
+          src="https://placekitten.com/500/500"
+          alt="美容案例：可愛貓咪"
+          class="rounded-xl shadow-lg w-full h-auto object-cover aspect-square"
+        />
+        <img
+          src="https://place-puppy.com/500x500"
+          alt="美容案例：時尚狗狗"
+          class="rounded-xl shadow-lg w-full h-auto object-cover aspect-square"
+        />
+        <img
+          src="https://placekitten.com/501/501"
+          alt="美容案例：造型貓咪"
+          class="rounded-xl shadow-lg w-full h-auto object-cover aspect-square"
+        />
+        <img
+          src="https://place-puppy.com/501x501"
+          alt="美容案例：快樂狗狗"
+          class="rounded-xl shadow-lg w-full h-auto object-cover aspect-square"
+        />
+      </div>
+    </section>
+
+    <!-- 客戶預約表單 (已加入 Firestore 處理) -->
+    <section id="form" class="py-16 px-6 bg-white">
+      <h2 class="text-3xl font-bold text-center mb-12 text-gray-700">
+        填寫預約資料
+      </h2>
+      <form
+        id="bookingForm"
+        class="max-w-lg mx-auto space-y-5 bg-gray-50 p-6 sm:p-8 border border-gray-200 rounded-2xl shadow-xl"
+      >
+        <!-- 狀態訊息區域 -->
+        <div
+          id="statusMessage"
+          class="hidden p-3 rounded-lg font-medium text-sm transition duration-300"
+        ></div>
+
+        <input
+          type="text"
+          name="name"
+          placeholder="飼主姓名 *"
+          required
+          class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition duration-200"
+        />
+
+        <input
+          type="tel"
+          name="phone"
+          placeholder="聯絡電話 *"
+          required
+          pattern="[0-9]{8,15}"
+          class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition duration-200"
+        />
+
+        <select
+          name="petType"
+          required
+          class="w-full p-4 border border-gray-300 rounded-xl appearance-none bg-white focus:ring-2 focus:ring-primary focus:border-primary transition duration-200"
+        >
+          <option value="" disabled selected>選擇寵物種類 *</option>
+          <option value="狗">狗狗 (Dog)</option>
+          <option value="貓">貓咪 (Cat)</option>
+          <option value="其他">其他 (Other)</option>
+        </select>
+
+        <input
+          type="text"
+          name="service"
+          placeholder="想要的服務 (請說明 ex: 全套美容/基礎洗澡/藥浴...)*"
+          required
+          class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition duration-200"
+        />
+
+        <textarea
+          name="note"
+          placeholder="備註 (如品種、體重、過敏史、特殊性格等)"
+          rows="4"
+          class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition duration-200"
+        ></textarea>
+
+        <button
+          type="submit"
+          disabled
+          class="w-full color-primary text-white py-4 rounded-xl text-lg font-semibold shadow-md transition duration-300 hover-primary transform hover:scale-[1.01]"
+        >
+          送出預約資料
+        </button>
+        <p class="text-xs text-gray-500 text-center mt-2">
+          您的資料將被安全儲存，僅用於預約聯繫。
+        </p>
+      </form>
+    </section>
+
+    <!-- 店家資訊 -->
+    <section class="bg-primary py-16 px-6 text-white">
+      <div class="max-w-4xl mx-auto">
+        <h2 class="text-3xl font-bold text-center mb-8">店家資訊與地圖</h2>
+        <div class="grid md:grid-cols-2 gap-8 items-start">
+          <div>
+            <p class="text-lg font-medium mb-3">
+              📍 地址：台中市北區 XX 路 XX 號
+            </p>
+            <p class="text-lg font-medium mb-3">
+              🕒 營業時間：10:00–20:00 (週三公休)
+            </p>
+            <p class="text-lg font-medium mb-4">📞 聯絡電話：(04) 2XXX-XXXX</p>
+            <p class="text-sm">
+              歡迎來電預約或訊息洽詢！由於服務採預約制，為確保服務品質，請務必先預約喔！
+            </p>
+          </div>
+          <div class="w-full">
+            <!-- Google Maps 框架 (請自行替換為真實地址) -->
+            <iframe
+              class="w-full h-64 rounded-xl shadow-2xl border-4 border-white"
+              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d11585.877860163013!2d120.6811218!3d24.15654925!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x34693d7c34510c69%3A0xa194602888107c1b!2z5Y-w6ZaT!5e0!3m2!1sen!2stw!4v1677890000000!5m2!1sen!2stw"
+              allowfullscreen=""
+              loading="lazy"
+              referrerpolicy="no-referrer-when-downgrade"
+            >
+            </iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 頁腳 -->
+    <footer class="bg-gray-800 text-gray-300 text-center py-5 text-sm">
+      <p>&copy; 2024 幸福寵物美容. All Rights Reserved.</p>
+    </footer>
+  </body>
+</html>
